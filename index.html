@@ -45,10 +45,15 @@
 const KEY = "lunch-dice";
 const DAY = 86400000;
 // Eating somewhere multiplies its weight by a random 2%-20%; every new day each weight grows by a random
-// 1.5x-5x, kept between 0.005 and 2. So a place can come back slowly, or be the favourite again two days later.
-const DROP = [0.02, 0.2], GROW = [1.5, 5], CAP = 2, FLOOR = 0.005;
+// 1.5x-5x, up to 2. So a place can come back slowly, or be the favourite again two days later.
+const DROP = [0.02, 0.2], GROW = [1.5, 5], CAP = 2;
 
 const rand = ([a, b]) => a + Math.random() * (b - a);
+// Keep the largest weight at 1 or more, so many meals in a row shrink the gaps between places, never erase them.
+function rescale() {
+  const m = Math.max(...state.items.map(it => it.w));
+  if (m > 0 && m < 1) for (const it of state.items) it.w = Math.max(1e-9, it.w / m);
+}
 const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / DAY);
 
 let state = JSON.parse(localStorage.getItem(KEY) || "null");
@@ -57,7 +62,8 @@ if (!state || !("day" in state)) {
   state = { day: today(), items: names.map(name => ({ name, w: 1, last: null })) };
 }
 for (; state.day < today(); state.day++) {
-  for (const it of state.items) it.w = Math.max(FLOOR, Math.min(CAP, it.w * rand(GROW)));
+  for (const it of state.items) it.w = Math.min(CAP, it.w * rand(GROW));
+  rescale();
 }
 let skipped = [];
 let shown = null;
@@ -105,7 +111,8 @@ function show(text, note) {
 }
 
 function eat(it) {
-  it.w = Math.max(FLOOR, it.w * rand(DROP));
+  it.w *= rand(DROP);
+  rescale();
   it.last = today();
   skipped = []; shown = null;
   save();
