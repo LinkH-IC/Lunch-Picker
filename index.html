@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lunch dice</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 0 auto; padding: 1rem; background: #faf7f2; color: #222; }
+  h1 { font-size: 1.4rem; text-align: center; }
+  #pick { font-size: 2rem; text-align: center; min-height: 3rem; margin: 1.5rem 0 0.5rem; font-weight: 600; }
+  #note { text-align: center; color: #777; min-height: 1.2rem; }
+  .row { display: flex; gap: 0.5rem; justify-content: center; margin: 1rem 0; flex-wrap: wrap; }
+  button { font-size: 1rem; padding: 0.7rem 1rem; border-radius: 0.6rem; border: 1px solid #bbb; background: #fff; }
+  button.main { background: #c0392b; color: #fff; border: none; font-size: 1.2rem; padding: 0.9rem 2rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+  td { padding: 0.35rem 0.2rem; border-bottom: 1px solid #e5e0d8; }
+  td.num { text-align: right; color: #555; white-space: nowrap; }
+  input { font-size: 1rem; padding: 0.5rem; }
+  input.days { width: 3.5rem; }
+  .x { border: none; background: none; color: #c0392b; padding: 0.2rem 0.4rem; }
+  details { margin-top: 1.5rem; }
+</style>
+</head>
+<body>
+<h1>What's for lunch?</h1>
+<div id="pick"></div>
+<div id="note"></div>
+<div class="row"><button class="main" id="roll">Roll</button></div>
+<div class="row" id="after" hidden>
+  <button id="eat">I'll eat this</button>
+  <button id="again">Something else</button>
+</div>
+
+<table id="list"></table>
+
+<details>
+  <summary>Add or change places</summary>
+  <p>"Wait" is how many days a place needs to come back to full chance after you eat there.</p>
+  <div class="row">
+    <input id="name" placeholder="Place or dish">
+    <input id="wait" class="days" type="number" min="1" value="7">
+    <button id="add">Add</button>
+  </div>
+  <p>Ate somewhere on the list without rolling? Tap the place's name in the list to record it as today's lunch.</p>
+</details>
+
+<script>
+const KEY = "lunch-dice";
+const DAY = 86400000;
+let state = JSON.parse(localStorage.getItem(KEY) || "null") || {
+  items: [
+    { name: "McDonald's", wait: 7, last: null },
+    { name: "Sushi", wait: 5, last: null },
+    { name: "Noodles", wait: 3, last: null },
+    { name: "Sandwich", wait: 2, last: null },
+  ],
+};
+let skipped = [];
+let shown = null;
+
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / DAY);
+
+// Chance grows back from almost nothing the day after eating there, to full after `wait` days.
+function weight(it) {
+  if (it.last === null) return 1;
+  const days = today() - it.last;
+  if (days >= it.wait) return 1;
+  return Math.max(0.02, (days / it.wait) ** 2);
+}
+
+function chances() {
+  const pool = state.items.filter(it => !skipped.includes(it.name));
+  const total = pool.reduce((s, it) => s + weight(it), 0);
+  return state.items.map(it => ({ it, p: skipped.includes(it.name) || !total ? 0 : weight(it) / total }));
+}
+
+function render() {
+  const t = document.getElementById("list");
+  t.innerHTML = "";
+  for (const { it, p } of chances()) {
+    const tr = t.insertRow();
+    const name = tr.insertCell();
+    name.textContent = it.name;
+    name.onclick = () => { if (confirm(`Record ${it.name} as today's lunch?`)) eat(it); };
+    const ago = it.last === null ? "" : today() - it.last === 0 ? "today" : `${today() - it.last}d ago`;
+    tr.insertCell().outerHTML = `<td class="num">${ago}</td>`;
+    tr.insertCell().outerHTML = `<td class="num">${Math.round(p * 100)}%</td>`;
+    const w = tr.insertCell();
+    w.className = "num";
+    const inp = document.createElement("input");
+    inp.type = "number"; inp.min = 1; inp.value = it.wait; inp.className = "days"; inp.title = "Wait days";
+    inp.onchange = () => { it.wait = Math.max(1, +inp.value || 1); save(); render(); };
+    w.append(inp);
+    const del = document.createElement("button");
+    del.className = "x"; del.textContent = "✕";
+    del.onclick = () => { if (confirm(`Remove ${it.name}?`)) { state.items = state.items.filter(x => x !== it); save(); render(); } };
+    tr.insertCell().append(del);
+  }
+}
+
+function roll() {
+  const list = chances().filter(c => c.p > 0);
+  if (!list.length) { show(null, "Nothing left to choose. Add a place, or roll again tomorrow."); skipped = []; return; }
+  let r = Math.random();
+  let choice = list[list.length - 1].it;
+  for (const c of list) { if ((r -= c.p) < 0) { choice = c.it; break; } }
+  shown = choice;
+  show(choice.name, "");
+  document.getElementById("after").hidden = false;
+}
+
+function show(text, note) {
+  document.getElementById("pick").textContent = text || "";
+  document.getElementById("note").textContent = note;
+}
+
+function eat(it) {
+  it.last = today();
+  skipped = []; shown = null;
+  save();
+  show(it.name, "Enjoy your lunch.");
+  document.getElementById("after").hidden = true;
+  render();
+}
+
+document.getElementById("roll").onclick = () => { skipped = []; roll(); render(); };
+document.getElementById("eat").onclick = () => shown && eat(shown);
+document.getElementById("again").onclick = () => { if (shown) skipped.push(shown.name); roll(); render(); };
+document.getElementById("add").onclick = () => {
+  const name = document.getElementById("name").value.trim();
+  const wait = Math.max(1, +document.getElementById("wait").value || 7);
+  if (!name || state.items.some(it => it.name === name)) return;
+  state.items.push({ name, wait, last: null });
+  document.getElementById("name").value = "";
+  save(); render();
+};
+render();
+</script>
+</body>
+</html>
