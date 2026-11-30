@@ -73,7 +73,9 @@ save();
 function chances() {
   const pool = state.items.filter(it => !skipped.includes(it.name));
   const total = pool.reduce((s, it) => s + it.w, 0);
-  return state.items.map(it => ({ it, p: skipped.includes(it.name) || !total ? 0 : it.w / total }));
+  // Every place keeps at least 1%; the rest is shared by weight.
+  const min = Math.min(0.01, 1 / pool.length), rest = 1 - min * pool.length;
+  return state.items.map(it => ({ it, p: skipped.includes(it.name) || !total ? 0 : min + rest * it.w / total }));
 }
 
 function render() {
